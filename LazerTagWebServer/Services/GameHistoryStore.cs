@@ -184,7 +184,8 @@ public sealed class GameHistoryStore
                 FileShare.Read,
                 bufferSize: 16 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return await JsonSerializer.DeserializeAsync<CompletedGameRecord>(stream, _jsonOptions, cancellationToken);
+            var record = await JsonSerializer.DeserializeAsync<CompletedGameRecord>(stream, _jsonOptions, cancellationToken);
+            return record == null ? null : WithTeamPoints(record);
         }
         catch (Exception ex)
         {
@@ -192,6 +193,19 @@ public sealed class GameHistoryStore
             return null;
         }
     }
+
+    // Earlier releases saved the ranking key (1024 per survivor) as the team score. The player
+    // scores were always right, so rebuild team points from them. Files on disk stay unchanged.
+    private static CompletedGameRecord WithTeamPoints(CompletedGameRecord record)
+        => record with
+        {
+            Teams = record.Teams
+                .Select(team => team with
+                {
+                    Score = record.Players.Where(player => player.Team == team.Team).Sum(player => player.Score),
+                })
+                .ToList(),
+        };
 
     private void PruneOldRecords()
     {

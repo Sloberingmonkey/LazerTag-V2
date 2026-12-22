@@ -89,6 +89,42 @@ public sealed class GameHistoryTests
     }
 
     [Fact]
+    public async Task Team_points_in_older_records_are_rebuilt_from_player_scores()
+    {
+        string dataDirectory = CreateTemporaryDirectory();
+        try
+        {
+            var store = CreateStore(dataDirectory, retention: 10);
+            var old = CreateRecord(Guid.NewGuid(), DateTimeOffset.UtcNow, "Old Team Game") with
+            {
+                IsTeamGame = true,
+                Players =
+                [
+                    new GameHistoryPlayer { Team = 1, Slot = 1, Score = 5 },
+                    new GameHistoryPlayer { Team = 2, Slot = 1, Score = 7 },
+                    new GameHistoryPlayer { Team = 2, Slot = 2, Score = 3 },
+                ],
+                Teams =
+                [
+                    new GameHistoryTeam { Team = 1, Score = 0, Rank = 2, PlayerCount = 1 },
+                    new GameHistoryTeam { Team = 2, Score = 1064, Rank = 1, PlayerCount = 2 },
+                ],
+            };
+            Assert.True(await store.SaveAsync(old));
+            byte[] saved = (await store.GetRawJsonAsync(old.GameId))!;
+
+            var read = (await store.GetAsync(old.GameId))!;
+            Assert.Equal([(1, 5, 2, 1), (2, 10, 1, 2)],
+                read.Teams.Select(team => (team.Team, team.Score, team.Rank, team.PlayerCount)));
+            Assert.Equal(saved, await store.GetRawJsonAsync(old.GameId));
+        }
+        finally
+        {
+            TryDeleteDirectory(dataDirectory);
+        }
+    }
+
+    [Fact]
     public async Task Storage_failure_is_reported_without_throwing()
     {
         string root = CreateTemporaryDirectory();

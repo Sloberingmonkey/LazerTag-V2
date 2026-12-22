@@ -315,7 +315,80 @@ public sealed class DebriefRegressionTests
         Assert.Equal(5, host.CountEffectiveHitsScored(second));
     }
 
-    private static (HostGun Host, GameDefinition Game) StartTwoTeamDebrief(
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Kings_game_with_a_kingless_team_still_scores_and_ranks(bool enemyKingSurvived)
+    {
+        // Moving a team's first tagger to another team in the lobby leaves that team without
+        // a player 1, which is the King's seat. The countdown still starts.
+        var (host, game) = StartLobby(GameType.KingsTwoTeams, [1, 1, 2], 0x51, 0x52, 0x53);
+        using var protocol = host.Protocol;
+        Assert.True(host.MovePlayerToTeam(new TeamPlayerId(1, 1), 2));
+        PlayToDebrief(host);
+        Assert.Null(host.Players.Player(new TeamPlayerId(1, 1)));
+
+        var kingless = host.Players.Player(new TeamPlayerId(1, 2))!;
+        var king = host.Players.Player(new TeamPlayerId(2, 1))!;
+        var guard = host.Players.Player(new TeamPlayerId(2, 2))!;
+        Assert.True(host.ProcessPacket(Summary(game.GameId, kingless.TeamPlayerId, survived: true)));
+        Assert.True(host.ProcessPacket(Summary(game.GameId, guard.TeamPlayerId, survived: true)));
+        Assert.True(host.ProcessPacket(Summary(game.GameId, king.TeamPlayerId, enemyKingSurvived, 0x02, tagsTaken: 0x03)));
+        Assert.True(host.ProcessPacket(TeamReport(PacketType.TeamOneTagReport,
+            game.GameId, king.TeamPlayerId, 0x02, 0x03)));
+        host.Update();
+
+        Assert.Equal(HostGun.HostingStates.GameOver, host.HostingState);
+        Assert.Equal(3, kingless.Score);
+        Assert.Equal(1, kingless.Rank);
+        Assert.All(host.Players, player => Assert.NotEqual(0, player.Rank));
+        // A team that never had a King can't win on King survival.
+        Assert.Equal(1, host.Teams.Team(2)!.Rank);
+        Assert.Equal(2, host.Teams.Team(1)!.Rank);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 3)]
+    public void Hunt_the_tag_master_scores_when_the_tag_master_is_not_in_seat_one(
+        bool tagMasterSurvived, int expectedTeamOneRank)
+    {
+        // Moving a second tagger onto team 1 and then moving the first one off leaves the
+        // Tag Master in seat 2.
+        var (host, game) = StartLobby(GameType.HuntTheTagMasterTwoTeams, [1, 2, 3], 0x51, 0x52, 0x53);
+        using var protocol = host.Protocol;
+        Assert.True(host.MovePlayerToTeam(new TeamPlayerId(2, 1), 1));
+        Assert.True(host.MovePlayerToTeam(new TeamPlayerId(1, 1), 2));
+        PlayToDebrief(host);
+        Assert.Null(host.Players.Player(new TeamPlayerId(1, 1)));
+
+        var tagMaster = host.Players.Player(new TeamPlayerId(1, 2))!;
+        foreach (var player in host.Players.ToList())
+            Assert.True(host.ProcessPacket(Summary(game.GameId, player.TeamPlayerId,
+                !ReferenceEquals(player, tagMaster) || tagMasterSurvived)));
+        host.Update();
+
+        Assert.Equal(HostGun.HostingStates.GameOver, host.HostingState);
+        Assert.Equal(expectedTeamOneRank, host.Teams.Team(1)!.Rank);
+    }
+
+    [Fact]
+    public void Hunt_the_tag_master_finishes_when_team_one_is_empty()
+    {
+        var (host, game) = StartLobby(GameType.HuntTheTagMasterTwoTeams, [1, 2, 3], 0x51, 0x52, 0x53);
+        using var protocol = host.Protocol;
+        Assert.True(host.MovePlayerToTeam(new TeamPlayerId(1, 1), 2));
+        PlayToDebrief(host);
+
+        foreach (var player in host.Players.ToList())
+            Assert.True(host.ProcessPacket(Summary(game.GameId, player.TeamPlayerId, survived: true)));
+        host.Update();
+
+        Assert.Equal(HostGun.HostingStates.GameOver, host.HostingState);
+        Assert.Equal(3, host.Teams.Team(1)!.Rank);
+    }
+
+    private static (HostGun Host, GameDefinition Game) StartLobby(
         GameType mode, int?[] teams, params byte[] taggerIds)
     {
         var host = new HostGun(string.Empty);
@@ -328,10 +401,27 @@ public sealed class DebriefRegressionTests
         host.SetPlannedTeamPreferences(teams);
         host.StartServer(game);
         foreach (var taggerId in taggerIds) JoinEnhanced(host, taggerId);
+        return (host, game);
+    }
+
+    private static void PlayToDebrief(HostGun host)
+    {
         Assert.True(host.StartCountdown());
         host.Update();
         host.EndGame();
-        return (host, game);
+    }
+
+    private static Packet Summary(RandomId gameId, TeamPlayerId player, bool survived,
+        ushort reportFlags = 0, ushort tagsTaken = 0) =>
+        PacketOf(PacketType.TagSummary, gameId, player.Packed23, tagsTaken,
+            (ushort)(survived ? 1 : 0), 0, 0, 0, reportFlags);
+
+    private static (HostGun Host, GameDefinition Game) StartTwoTeamDebrief(
+        GameType mode, int?[] teams, params byte[] taggerIds)
+    {
+        var lobby = StartLobby(mode, teams, taggerIds);
+        PlayToDebrief(lobby.Host);
+        return lobby;
     }
 
     private static void JoinEnhanced(HostGun host, byte taggerId)

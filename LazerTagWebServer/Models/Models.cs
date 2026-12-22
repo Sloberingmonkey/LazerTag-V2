@@ -98,6 +98,9 @@ public class GameStateSnapshot
 
     /// <summary>True after a forced finish scored the game from the reports that arrived.</summary>
     public bool   PartialResults { get; set; }
+
+    /// <summary>The game type ranks teams by surviving players before points.</summary>
+    public bool   SurvivorsRankFirst { get; set; }
     public GameHistorySettings? Settings { get; set; }
     public string GuidedJoinHint { get; set; } = "";
 

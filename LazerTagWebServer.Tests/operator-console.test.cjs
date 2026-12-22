@@ -252,3 +252,33 @@ test('the TV countdown uses server remaining time and ignores a delayed lobby re
     tv.tickTimer();
     assert.equal(control('countdown-number').textContent, '13');
 });
+
+test('the TV says a team won on survivors only when points do not explain the win', () => {
+    const html = readFileSync(path.join(__dirname, '../LazerTagWebServer/wwwroot/tv.html'), 'utf8');
+    const { page } = openConsole();
+    const element = () => ({ innerHTML: '', style: {}, children: [], classList: { toggle() {}, add() {}, remove() {} },
+        appendChild(child) { this.children.push(child); }, querySelector: () => element() });
+    const elements = new Map();
+    const document = { addEventListener() {}, querySelectorAll: () => [], createElement: element,
+        getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); } };
+    const tv = vm.createContext({ document, window: page.window, signalR: page.signalR, performance });
+    vm.runInContext(readFileSync(path.join(__dirname, '../LazerTagWebServer/wwwroot/js/snapshots.js'), 'utf8'), tv);
+    vm.runInContext([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1], tv);
+
+    const banner = (first, second, survivorsRankFirst) => {
+        const list = document.getElementById('scores-list');
+        list.children = [];
+        const players = [first, second].map((team, i) => ({ id: String(i), team: i + 1, name: 'P' + i, score: team.score }));
+        const teams = [first, second].map((team, i) => ({ number: i + 1, ...team }));
+        tv.renderScores(players, true, teams, true, false, survivorsRankFirst);
+        return list.children[0].innerHTML;
+    };
+    // Fewer points, but the only team with a survivor.
+    assert.match(banner({ score: 5, rank: 1, survivors: 1 }, { score: 10, rank: 2, survivors: 0 }, true), /WON ON SURVIVORS/);
+    // More points as well: a plain win.
+    const plain = banner({ score: 5, rank: 2, survivors: 0 }, { score: 10, rank: 1, survivors: 1 }, true);
+    assert.match(plain, /WIN/);
+    assert.doesNotMatch(plain, /WON ON SURVIVORS/);
+    // Kings and similar games are decided another way.
+    assert.doesNotMatch(banner({ score: 5, rank: 1, survivors: 1 }, { score: 10, rank: 2, survivors: 0 }, false), /WON ON SURVIVORS/);
+});
