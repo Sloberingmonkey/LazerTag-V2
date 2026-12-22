@@ -549,7 +549,8 @@ function applyState(snapshot, generation) {
             Boolean(snapshot.isTeamGame),
             snapshot.teams,
             snapshot.resultsFinalized !== false,
-            snapshot.partialResults === true);
+            snapshot.partialResults === true,
+            snapshot.survivorsRankFirst === true);
         return;
     }
 
@@ -708,7 +709,7 @@ function renderDebrief(players) {
     }).join('');
 }
 
-function renderScores(players, isTeamGame, authoritativeTeams, resultsFinalized, partialResults) {
+function renderScores(players, isTeamGame, authoritativeTeams, resultsFinalized, partialResults, survivorsRankFirst) {
     const list = document.getElementById('scores-list');
     // Partial results were scored from the reports that arrived; show them with a note.
     const partial = resultsFinalized === false && partialResults === true;
@@ -805,6 +806,12 @@ function renderScores(players, isTeamGame, authoritativeTeams, resultsFinalized,
             ? teamOrder.filter(team => teamTotals.get(team).rank === bestRank)
             : teamOrder.filter(team => teamTotals.get(team).score === bestScore);
 
+    // Say why the winner won when another team has at least as many points.
+    const winnerTotals = winners.length === 1 ? teamTotals.get(winners[0]) : null;
+    const wonOnSurvivors = survivorsRankFirst === true && winnerTotals !== null &&
+        [...teamTotals.values()].some(totals => totals !== winnerTotals &&
+            totals.score >= winnerTotals.score && winnerTotals.survivors > totals.survivors);
+
     const banner = document.createElement('div');
     banner.className = 'team-banner';
     banner.innerHTML = teamOrder.map(team => {
@@ -815,7 +822,7 @@ function renderScores(players, isTeamGame, authoritativeTeams, resultsFinalized,
           <span class="team-chip-name" style="color:${color}">${teamName(team)}</span>
           <span class="team-chip-score">${finalized ? `${totals.score} pts` : '&mdash;'}</span>
           <span class="team-chip-detail">${totals.hitsScored} hits &middot; ${totals.hitsTaken} taken${finalized && Number.isInteger(totals.survivors) ? ` &middot; ${totals.survivors} survived` : ''}</span>
-          <span class="team-chip-badge">${winner ? (winners.length > 1 ? 'TIE' : '🏆 WIN') : '&nbsp;'}</span>
+          <span class="team-chip-badge">${winner ? (winners.length > 1 ? 'TIE' : wonOnSurvivors ? '🏆 WON ON SURVIVORS' : '🏆 WIN') : '&nbsp;'}</span>
         </div>`;
     }).join('');
     list.appendChild(banner);

@@ -1269,6 +1269,7 @@ private int CountEffectiveHitsScoredCore(Player player)
 			// Note: Kings scoring formula - verify against tagger firmware if results look off.
 
 			var teamCount = GameDefinition.TeamCount;
+			var teamHasKing = new bool[teamCount];
 			var teamKingSurvived = new bool[teamCount];
 			var teamKingTagsTaken = new int[teamCount];
 
@@ -1278,6 +1279,7 @@ private int CountEffectiveHitsScoredCore(Player player)
 				if (player.TeamPlayerId.TeamPlayerNumber == 1) // player is a king
 				{
 					var teamNumber = player.TeamPlayerId.TeamNumber - 1;
+					teamHasKing[teamNumber] = true;
 					teamKingSurvived[teamNumber] = player.Survived;
 					teamKingTagsTaken[teamNumber] = player.TagsTaken;
 					Log.Add(Log.Severity.Information, "Team {0}'s king took {1} tags and {2}.", teamNumber, player.TagsTaken, player.Survived ? "survived" : "did not survive");
@@ -1286,11 +1288,8 @@ private int CountEffectiveHitsScoredCore(Player player)
 				for (var teamNumber = 1; teamNumber <= teamCount; teamNumber++)
 				{
 					var teamKing = Players.Player(new TeamPlayerId(teamNumber, 1));
-					if (teamKing == null)
-					{
-						Log.Add(Log.Severity.Warning, "Could not find the king for team {0}.", teamNumber);
-						return;
-					}
+					// Lobby moves can leave a team without a player 1. Nobody scores on a missing king.
+					if (teamKing == null) continue;
 
 					if (player.TeamPlayerId.TeamNumber == teamNumber)
 					{
@@ -1309,6 +1308,12 @@ private int CountEffectiveHitsScoredCore(Player player)
 			for (var teamNumber = 1; teamNumber <= teamCount; teamNumber++)
 			{
 				var teamScore = ((teamKingSurvived[teamNumber - 1] ? 1 : 0) << 10) - (teamKingTagsTaken[teamNumber - 1] << 2);
+				if (!teamHasKing[teamNumber - 1])
+				{
+					// Rank a team that never had a king below every team that did.
+					Log.Add(Log.Severity.Warning, "Could not find the king for team {0}.", teamNumber);
+					teamScore = -(1 << 10);
+				}
 				Teams.Team(teamNumber).Score = teamScore;
 			}
 
@@ -1440,7 +1445,11 @@ private int CountEffectiveHitsScoredCore(Player player)
 			Players.CalculateRanks();
 
 			// Adjust the ranks based on whether or not the Tag Master survived
-			if (Players.Player(new TeamPlayerId(1, 1)).Survived) // The Tag Master survived
+			// Lobby moves can leave the Tag Master in another team 1 seat, or team 1 empty.
+			var tagMaster = Players.Player(new TeamPlayerId(1, 1)) ??
+			                _players.FirstOrDefault(player => player.TeamPlayerId.TeamNumber == 1);
+			if (tagMaster == null) Log.Add(Log.Severity.Warning, "Could not find the Tag Master.");
+			if (tagMaster != null && tagMaster.Survived) // The Tag Master survived
 			{
 				Teams.Team(1).Rank = 1;
 

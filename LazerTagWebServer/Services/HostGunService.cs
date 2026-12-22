@@ -928,6 +928,10 @@ public sealed class HostGunService : IAsyncDisposable
             PlannedPlayerCount   = plannedNames.Length,
             ResultsFinalized     = resultsFinalized,
             PartialResults       = partialResults,
+            // Kings, Hunt the Tag Master, zone and 1-on-1 games decide the winner another way.
+            SurvivorsRankFirst   = isTeam && definition?.GameType is not (
+                GameType.KingsTwoTeams or GameType.KingsThreeTeams or GameType.HuntTheTagMasterTwoTeams
+                or GameType.OwnTheZoneTwoTeams or GameType.OwnTheZoneThreeTeams or GameType.OneOnOne),
             Settings             = activeSettings,
             GuidedJoinHint       = guidedJoinHint,
             PhaseRemainingMs     = hostingState is HostGun.HostingStates.Playing or HostGun.HostingStates.Countdown or HostGun.HostingStates.ResendCountdown
