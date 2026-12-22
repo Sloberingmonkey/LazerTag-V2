@@ -1,0 +1,2 @@
+const j=JSON.parse(require("fs").readFileSync(process.argv[2]));let e=0;for(const key of ["violations","unconnected_items","schematic_parity"]){const m={};for(const v of j[key]||[]){if(v.severity=='error')e++;(m[v.severity+" "+v.type]??=[]).push(v.items.map(i=>i.description.slice(0,75)+` @${(i.pos.x-100).toFixed(1)},${(i.pos.y-100).toFixed(1)}`).join(" <> "))}for(const k in m)console.log(key,k,m[k].length,"\n   ",m[k].slice(0,6).join("\n    "))}
+console.log('errors:',e,'unconnected:',(j.unconnected_items||[]).length,'schematic differences:',(j.schematic_parity||[]).length)
